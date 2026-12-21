@@ -9,12 +9,16 @@ import { ScrollTrigger } from "gsap/ScrollTrigger";
 import Lenis from "lenis";
 
 import watchUrl from "./assets/watch.webp";
-
-const frameUrls = Object.entries(
-  import.meta.glob("./assets/mv-*.webp", { eager: true, query: "?url", import: "default" })
-)
-  .sort(([a], [b]) => a.localeCompare(b))
-  .map(([, url]) => url);
+import mvBaseUrl from "./assets/mv-base.webp";
+import mvFrontUrl from "./assets/mv-front.webp";
+import mvGear0Url from "./assets/mv-gear-0.webp";
+import mvGear1Url from "./assets/mv-gear-1.webp";
+import mvGear2Url from "./assets/mv-gear-2.webp";
+import mvGear3Url from "./assets/mv-gear-3.webp";
+import mvGear4Url from "./assets/mv-gear-4.webp";
+import mvGear5Url from "./assets/mv-gear-5.webp";
+import mvGear6Url from "./assets/mv-gear-6.webp";
+import mvBalanceUrl from "./assets/mv-balance.webp";
 
 gsap.registerPlugin(ScrollTrigger);
 
@@ -23,8 +27,8 @@ const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
 const range = (p, a, b) => clamp((p - a) / (b - a));
 const smooth = (t) => t * t * (3 - 2 * t);
 const lerp = (a, b, t) => a + (b - a) * t;
-// Interpolate a scale exponentially so a zoom feels even.
 const lerpScale = (a, b, t) => a * Math.pow(b / a, t);
+const DEG = Math.PI / 180;
 
 /* ------------------------------------------------------------------ */
 /* Smooth scrolling                                                    */
@@ -108,7 +112,7 @@ if (!reduce) {
 }
 
 /* ------------------------------------------------------------------ */
-/* Movement: macro zoom, gears, balance                                */
+/* Movement: macro zoom, live gear train, oscillating balance wheel    */
 /* ------------------------------------------------------------------ */
 
 const movement = document.querySelector(".movement");
@@ -124,27 +128,45 @@ const movementHead = document.querySelector(".movement-head");
 
 // Source geometry (pixels in each image).
 const WATCH = { w: 1280, h: 720, cx: 648, cy: 372, apX: 540, apY: 319, apR: 46.5 };
-const MV = { size: 600, cx: 299.55, cy: 299.55, r: 293.8, balX: 297.33, balY: 443.32, balR: 92.6 };
+const MV = { size: 674, cx: 336.5, cy: 336.5, r: 330.0, balX: 334, balY: 498, balR: 102 };
 
-// Callout anchors in movement-image pixels, with label placement side.
+// Callout anchors in 674x674 movement-image pixels, with label placement side.
 const CALLOUTS = {
-  train: { x: 250, y: 190, side: "left" },
-  bridges: { x: 420, y: 250, side: "right" },
-  jewels: { x: 150, y: 330, side: "left" },
-  balance: { x: 297, y: 470, side: "right" },
+  train: { x: 281, y: 213, side: "left" },
+  bridges: { x: 472, y: 281, side: "right" },
+  jewels: { x: 168, y: 371, side: "left" },
+  balance: { x: 334, y: 528, side: "right" },
 };
 
-const watchImg = new Image();
-watchImg.src = watchUrl;
-const frames = frameUrls.map((url) => {
+function makeImage(url) {
   const img = new Image();
   img.decoding = "async";
   img.src = url;
   return img;
-});
+}
+
+const watchImg = makeImage(watchUrl);
+const mvBaseImg = makeImage(mvBaseUrl);
+const mvFrontImg = makeImage(mvFrontUrl);
+
+// Interlocking brass gear train + oscillating balance wheel sprites in 674x674 movement coordinates.
+const GEARS = [
+  { cx: 154, cy: 304, pad: 69, ratio: 1.0, img: makeImage(mvGear0Url) },
+  { cx: 243, cy: 136, pad: 48, ratio: -1.45, img: makeImage(mvGear1Url) },
+  { cx: 313, cy: 146, pad: 54, ratio: 1.25, img: makeImage(mvGear2Url) },
+  { cx: 223, cy: 364, pad: 40, ratio: -1.8, img: makeImage(mvGear3Url) },
+  { cx: 336, cy: 324, pad: 60, ratio: -1.2, img: makeImage(mvGear4Url) },
+  { cx: 494, cy: 233, pad: 66, ratio: 1.1, img: makeImage(mvGear5Url) },
+  { cx: 568, cy: 286, pad: 50, ratio: -1.5, img: makeImage(mvGear6Url) },
+];
+const BALANCE = { cx: 334, cy: 498, pad: 106, img: makeImage(mvBalanceUrl) };
+
+const allAssets = [watchImg, mvBaseImg, mvFrontImg, BALANCE.img, ...GEARS.map((g) => g.img)];
 
 let progressP = 0;
 let ready = false;
+let liveTime = 0;
+let portalActive = false;
 
 function sizeCanvas() {
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -161,19 +183,35 @@ function sizeCanvas() {
   return { ctx, w, h };
 }
 
-function frameAt(t) {
-  const n = frames.length;
-  const i = Math.round(clamp(t) * (n - 1));
-  const img = frames[i];
-  if (img.complete && img.naturalWidth) return img;
-  // Fall back to the nearest loaded frame so nothing ever goes blank.
-  for (let d = 1; d < n; d++) {
-    const a = frames[i - d];
-    if (a && a.complete && a.naturalWidth) return a;
-    const b = frames[i + d];
-    if (b && b.complete && b.naturalWidth) return b;
+function drawMovement(ctx, mvOx, mvOy, mvScale, thetaDeg, balDeg) {
+  ctx.save();
+  ctx.translate(mvOx, mvOy);
+  ctx.scale(mvScale, mvScale);
+
+  // Full movement base layer
+  ctx.drawImage(mvBaseImg, 0, 0, MV.size, MV.size);
+
+  // Rotating photographic gear train
+  for (let i = 0; i < GEARS.length; i++) {
+    const g = GEARS[i];
+    ctx.save();
+    ctx.translate(g.cx, g.cy);
+    ctx.rotate(thetaDeg * g.ratio * DEG);
+    ctx.drawImage(g.img, -g.pad, -g.pad, g.pad * 2, g.pad * 2);
+    ctx.restore();
   }
-  return null;
+
+  // Oscillating balance wheel
+  ctx.save();
+  ctx.translate(BALANCE.cx, BALANCE.cy);
+  ctx.rotate(balDeg * DEG);
+  ctx.drawImage(BALANCE.img, -BALANCE.pad, -BALANCE.pad, BALANCE.pad * 2, BALANCE.pad * 2);
+  ctx.restore();
+
+  // Static rhodium bridges, Geneva stripes, screws and ruby jewels on top
+  ctx.drawImage(mvFrontImg, 0, 0, MV.size, MV.size);
+
+  ctx.restore();
 }
 
 let lastStep = -1;
@@ -188,12 +226,12 @@ function render(p) {
   ctx.clearRect(0, 0, w, h);
 
   /* Timeline
-     0.00–0.06  hold on the finished watch
-     0.06–0.34  macro zoom toward the open heart at nine o'clock
-     0.34–0.48  the movement is revealed through the open heart and opens out
-     0.48–0.74  the movement fills the stage: gears turn, the balance oscillates
-     0.74–0.88  the movement closes back into the open heart
-     0.88–1.00  pull back to the finished watch                                   */
+     0.00-0.06  hold on the finished watch
+     0.06-0.34  macro zoom toward the open heart at nine o'clock
+     0.34-0.48  the movement is revealed through the open heart and opens out
+     0.48-0.74  the movement fills the stage: gears turn, the balance oscillates
+     0.74-0.88  the movement closes back into the open heart
+     0.88-1.00  pull back to the finished watch                                   */
 
   const zoomIn = smooth(range(p, 0.06, 0.34));
   const zoomOut = smooth(range(p, 0.88, 1.0));
@@ -221,12 +259,12 @@ function render(p) {
   const far = Math.hypot(Math.max(apSx, w - apSx), Math.max(apSy, h - apSy)) * 1.08;
   const portalR = lerp(apScreenR, Math.max(far, apScreenR), portal);
 
-  // Watch underneath, clipped so it is never drawn inside the portal. The portal
-  // interior is painted with the studio black first, so the dial can never show
-  // through or around the movement while it opens out or closes back in.
+  portalActive = portal > 0.0005;
+
+  // Watch underneath, clipped so it is never drawn inside the portal.
   if (watchImg.complete && watchImg.naturalWidth) {
     ctx.save();
-    if (portal > 0.0005) {
+    if (portalActive) {
       ctx.beginPath();
       ctx.rect(0, 0, w, h);
       ctx.arc(apSx, apSy, portalR, 0, Math.PI * 2, true);
@@ -236,15 +274,21 @@ function render(p) {
     ctx.restore();
   }
 
+  // Live mechanical kinematics + scroll-coupled drive.
+  const scrollT = range(p, 0.34, 0.88);
+  const thetaDeg = liveTime * 52 + scrollT * 180;
+  const balPhase = 2 * Math.PI * 1.75 * liveTime + scrollT * Math.PI * 4;
+  const balDeg = 62 * Math.sin(balPhase);
+
   // Movement inside the portal.
   let mvScale = 1;
   let mvOx = 0;
   let mvOy = 0;
-  if (portal > 0.0005) {
+  if (portalActive) {
     const fullScale = (m * (mobile ? 0.9 : 0.8)) / MV.size;
-    const matchScale = apScreenR / MV.balR; // balance wheel fills the aperture
+    const matchScale = apScreenR / MV.balR;
     mvScale = lerpScale(matchScale, fullScale, portal);
-    // At the start the balance wheel sits on the aperture; when open, the movement is centred.
+
     const startX = apSx - MV.balX * mvScale;
     const startY = apSy - MV.balY * mvScale;
     const endCx = w * (mobile ? 0.5 : 0.56);
@@ -254,10 +298,6 @@ function render(p) {
     mvOx = lerp(startX, endX, portal);
     mvOy = lerp(startY, endY, portal);
 
-    // Scale the movement up around its centre until its circular edge covers the
-    // whole portal, then ease back to the planned scale once the portal is wider
-    // than the screen. This removes the black ring between the movement and the
-    // portal edge during the hand-off.
     let mcx = mvOx + MV.cx * mvScale;
     let mcy = mvOy + MV.cy * mvScale;
     const cover = (Math.hypot(mcx - apSx, mcy - apSy) + portalR) / (MV.r * 0.985);
@@ -270,20 +310,14 @@ function render(p) {
       mvScale = target;
     }
 
-    const t = range(p, 0.4, 0.82);
-    const img = frameAt(t);
-    if (img) {
-      ctx.save();
-      ctx.beginPath();
-      ctx.arc(apSx, apSy, portalR, 0, Math.PI * 2);
-      ctx.clip();
-      ctx.fillStyle = "#070707";
-      ctx.fillRect(0, 0, w, h);
-      ctx.drawImage(img, mvOx, mvOy, MV.size * mvScale, MV.size * mvScale);
-      ctx.restore();
-
-      
-    }
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(apSx, apSy, portalR, 0, Math.PI * 2);
+    ctx.clip();
+    ctx.fillStyle = "#070707";
+    ctx.fillRect(0, 0, w, h);
+    drawMovement(ctx, mvOx, mvOy, mvScale, thetaDeg, balDeg);
+    ctx.restore();
   }
 
   // Copy and indicators.
@@ -313,14 +347,13 @@ function render(p) {
   }
   stageProgress.style.transform = "scaleX(" + p + ")";
 
-  // Beat indicator follows the balance oscillation.
-  const t = range(p, 0.4, 0.82);
-  const osc = Math.sin(2 * Math.PI * 3 * t);
+  // Beat indicator follows the live balance oscillation.
+  const osc = Math.sin(balPhase);
   const active = portal > 0.5;
   beatBars.forEach((b, i) => {
-    const phase = Math.sin(2 * Math.PI * 3 * t + i * 0.8);
-    b.style.transform = "scaleY(" + (0.35 + 0.65 * Math.abs(phase)) + ")";
-    b.style.opacity = String(active ? 0.35 + 0.6 * Math.abs(osc) : 0.2);
+    const phase = Math.sin(balPhase + i * 0.85);
+    b.style.transform = "scaleY(" + (0.3 + 0.7 * Math.abs(phase)) + ")";
+    b.style.opacity = String(active ? 0.35 + 0.65 * Math.abs(osc) : 0.2);
   });
 
   // Callouts appear only while the full movement is on screen.
@@ -331,12 +364,11 @@ function render(p) {
     const x = mvOx + c.x * mvScale;
     const y = mvOy + c.y * mvScale;
     el.style.opacity = String(portal > 0.98 ? show : 0);
-    // Keep each label inside the viewport on narrow screens.
-    const w = el.offsetWidth;
-    const m = 10;
+    const wEl = el.offsetWidth;
+    const margin = 10;
     const left = c.side === "left"
-      ? Math.max(m, x - w)
-      : Math.min(x, window.innerWidth - w - m);
+      ? Math.max(margin, x - wEl)
+      : Math.min(x, window.innerWidth - wEl - margin);
     el.style.left = left + "px";
     el.style.top = y + "px";
     el.style.transform = "translate(0, -50%)";
@@ -354,8 +386,15 @@ function loadImage(img) {
 if (reduce) {
   movement.classList.add("is-static");
 } else {
-  Promise.all([loadImage(watchImg), ...frames.map(loadImage)]).then(() => {
+  Promise.all(allAssets.map(loadImage)).then(() => {
     ready = true;
+    render(progressP);
+  });
+
+  // Live ticker keeps the gears rotating and balance wheel beating whenever the movement is visible.
+  gsap.ticker.add((_time, deltaMs) => {
+    if (!ready || !portalActive) return;
+    liveTime += Math.min(deltaMs, 50) / 1000;
     render(progressP);
   });
 

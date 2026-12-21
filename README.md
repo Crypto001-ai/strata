@@ -29,7 +29,7 @@ It is a single-page site written in plain HTML, CSS and JavaScript. Vite handles
   - short labels point out the gear train, the Geneva-striped bridges, the ruby jewels and the balance wheel,
   - the movement then closes back into the open heart and the camera pulls out to the **finished watch**,
   - a four-step indicator (The watch, Macro zoom, Movement, Finished), a short caption and a beat meter follow the progress.
-  The movement is drawn on a Canvas 2D element from 60 pre-rendered frames. Everything is driven by scroll progress, so the sequence plays backwards cleanly when you scroll up.
+  The movement is composited live on a Canvas 2D element from layered studio renders (the base movement, seven individually rotating brass gear sprites, an oscillating balance wheel sprite and a static foreground bridge layer). The gear train and balance wheel tick continuously while visible and also accelerate with scroll progress, while the zoom and portal sequence plays backwards cleanly when you scroll up.
 - **Craft:** four detail cards covering the open-heart dial, the midnight sunburst finish, the decorated bridges and the brushed steel case.
 - **Specifications:** the movement render beside a table of concept specifications.
 - **Scroll-revealed statement:** the words of "Beneath every second, a hundred small parts move as one." brighten and rise into place with the scroll.
@@ -47,7 +47,7 @@ It is a single-page site written in plain HTML, CSS and JavaScript. Vite handles
 | Animation | [GSAP](https://gsap.com/) 3 with the ScrollTrigger plugin |
 | Smooth scroll | [Lenis](https://github.com/darkroomengineering/lenis) |
 | Fonts | Self-hosted with [Fontsource](https://fontsource.org/): Space Grotesk Variable and Instrument Serif |
-| Graphics | Photorealistic studio renders exported as WebP, a Canvas 2D frame sequence for the movement, plus an SVG favicon |
+| Graphics | Photorealistic studio renders exported as WebP, layered Canvas 2D gear and balance sprites for the movement, plus an SVG favicon |
 | Build tool | [Vite](https://vite.dev/) 8 |
 
 ## Project structure
@@ -62,7 +62,10 @@ strata/
 ├── src/
 │   ├── assets/
 │   │   ├── watch.webp      # Front view of the watch
-│   │   └── mv-00…mv-59.webp  # 60 movement frames with turning gears and an oscillating balance wheel
+│   │   ├── mv-base.webp    # Full movement base render
+│   │   ├── mv-front.webp   # Static rhodium bridges, screws and ruby jewels
+│   │   ├── mv-gear-0…6.webp # Individual rotating brass gear sprites
+│   │   └── mv-balance.webp # Oscillating balance wheel sprite
 │   ├── main.js             # Smooth scroll, hero intro, movement sequence, reveals, form
 │   └── styles.css          # All page styles and responsive rules
 ├── index.html              # Page markup and meta tags
@@ -148,10 +151,3 @@ The source code is released under the [MIT License](LICENSE). The font files kee
 ## Disclaimer
 
 STRATA is a fictional brand created as a design concept. It is not a real company or product, nothing on the site is for sale, the specifications describe the concept design only, and the form does not send or store anything.
-
-## Author
-
-**Adeniran Abdullahi**
-
-- GitHub: [@Crypto001-ai](https://github.com/Crypto001-ai)
-- X: [@TechAbdullahi](https://x.com/TechAbdullahi)
