@@ -123,7 +123,7 @@ document.querySelectorAll("[data-callout]").forEach((el) => (callouts[el.dataset
 const movementHead = document.querySelector(".movement-head");
 
 // Source geometry (pixels in each image).
-const WATCH = { w: 1280, h: 720, cx: 648, cy: 372, apX: 546, apY: 314, apR: 41 };
+const WATCH = { w: 1280, h: 720, cx: 648, cy: 372, apX: 540, apY: 319, apR: 46.5 };
 const MV = { size: 600, cx: 299.55, cy: 299.55, r: 293.8, balX: 297.33, balY: 443.32, balR: 92.6 };
 
 // Callout anchors in movement-image pixels, with label placement side.
@@ -221,13 +221,17 @@ function render(p) {
   const far = Math.hypot(Math.max(apSx, w - apSx), Math.max(apSy, h - apSy)) * 1.08;
   const portalR = lerp(apScreenR, Math.max(far, apScreenR), portal);
 
-  // Watch (always drawn underneath; covered by the portal when it is open).
-  // The dial fades to the studio black as the movement opens out, and fades back
-  // in as the movement closes into the open heart again.
-  const watchAlpha = 1 - smooth(range(portal, 0.15, 0.55));
-  if (watchImg.complete && watchImg.naturalWidth && watchAlpha > 0.001) {
+  // Watch underneath, clipped so it is never drawn inside the portal. The portal
+  // interior is painted with the studio black first, so the dial can never show
+  // through or around the movement while it opens out or closes back in.
+  if (watchImg.complete && watchImg.naturalWidth) {
     ctx.save();
-    ctx.globalAlpha = watchAlpha;
+    if (portal > 0.0005) {
+      ctx.beginPath();
+      ctx.rect(0, 0, w, h);
+      ctx.arc(apSx, apSy, portalR, 0, Math.PI * 2, true);
+      ctx.clip("evenodd");
+    }
     ctx.drawImage(watchImg, anchorX - fx * sw, anchorY - fy * sw, WATCH.w * sw, WATCH.h * sw);
     ctx.restore();
   }
@@ -250,6 +254,22 @@ function render(p) {
     mvOx = lerp(startX, endX, portal);
     mvOy = lerp(startY, endY, portal);
 
+    // Scale the movement up around its centre until its circular edge covers the
+    // whole portal, then ease back to the planned scale once the portal is wider
+    // than the screen. This removes the black ring between the movement and the
+    // portal edge during the hand-off.
+    let mcx = mvOx + MV.cx * mvScale;
+    let mcy = mvOy + MV.cy * mvScale;
+    const cover = (Math.hypot(mcx - apSx, mcy - apSy) + portalR) / (MV.r * 0.985);
+    const relax = smooth(range(portalR / far, 0.7, 1));
+    const target = Math.max(mvScale, lerp(cover, mvScale, relax));
+    if (target > mvScale) {
+      const k = target / mvScale;
+      mvOx = mcx - (mcx - mvOx) * k;
+      mvOy = mcy - (mcy - mvOy) * k;
+      mvScale = target;
+    }
+
     const t = range(p, 0.4, 0.82);
     const img = frameAt(t);
     if (img) {
@@ -257,6 +277,8 @@ function render(p) {
       ctx.beginPath();
       ctx.arc(apSx, apSy, portalR, 0, Math.PI * 2);
       ctx.clip();
+      ctx.fillStyle = "#070707";
+      ctx.fillRect(0, 0, w, h);
       ctx.drawImage(img, mvOx, mvOy, MV.size * mvScale, MV.size * mvScale);
       ctx.restore();
 
